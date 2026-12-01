@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -545,6 +546,35 @@ def main() -> int:
               f"每条都必须带原文摘录与修改方向(无举证的评审视为无效)")
         if re.search(r"写得(很)?棒|完全符合要求|无可挑剔", rtxt):
             W(f"第 {n} 章评审含空洞肯定语 —— 出现即视为该维度未审(rubric 三·7)")
+        # 结论一致性(v3.19):结论 PASS 却命中红线判据 = 自相矛盾,放行等于把红线当摆设。
+        # 只在"结论 PASS"时查,且只认明确短语(不靠语义泛化),避免误判"未触红线"的否定句。
+        verdict_pass = bool(re.search(r"结论\s*[:：]?\s*(?:\[x\]\s*)?PASS"
+                                      r"|\[x\]\s*PASS", rtxt))
+        if verdict_pass:
+            for redline in ("触红线", "战力倒挂", "泄露必须隐藏", "提前揭术语",
+                            "巧合解决危机", "反派未卜先知", "违背硬规则"):
+                if redline in rtxt:
+                    E(f"第 {n} 章评审结论 PASS 但判词含红线命中「{redline}」—— "
+                      f"rubric 一:带【红线】的维度不合格,无论总分多高一律 REWRITE;"
+                      f"改判 REWRITE 或撤销误标的红线判词")
+                    break
+        # 评审基线 SHA256(v3.19):报告写明针对哪版正文,正文再改动即失效。
+        # 无基线字段只 WARN(兼容存量报告),有则必须与当前正文逐字节一致。
+        baseline_m = re.search(r"评审基线\s*[:：]\s*([0-9a-fA-F]{64})", rtxt)
+        if baseline_m:
+            cur = ch_path(project, n)
+            if cur.exists():
+                cur_sha = hashlib.sha256(cur.read_bytes()).hexdigest()
+                if cur_sha.lower() != baseline_m.group(1).lower():
+                    E(f"第 {n} 章评审基线 SHA256 与当前正文不符 —— "
+                      f"正文在评审后又改过,原结论只对基线那一版有效;"
+                      f"走定向复核(review-rubric 六·返工后定向复核)并把复核结论写入新基线")
+            else:
+                W(f"第 {n} 章评审写明基线但正文文件不存在 —— 无法核对基线")
+        else:
+            W(f"第 {n} 章评审未写评审基线 SHA256 —— 建议报告头加一行"
+              f"「* 评审基线: <正文 sha256>」(复核通过后由脚本生成,勿手写),"
+              f"否则正文改稿后无法发现原评审已失效")
 
     # --- 定稿完整性(v3.14):定稿章 = 只读,与运行模式无关,每次都核 ---
     # 正文被改或备份丢失都是硬伤:台账与审校结论都建立在定稿版之上,底座动了

@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 import sys
@@ -1594,6 +1595,44 @@ class Regression(unittest.TestCase):
         self.assertEqual(book2["routing"]["blind_review"], "中档,与写作不同族",
                          "--force 保留用户已配置的路由")
         self.assertEqual(book2["title"], "测试新书", "--force 元数据保留逻辑不受影响")
+
+    # ---------- t50: 评审基线 SHA256 + 结论一致性(v3.19) ----------
+    def test_t50_review_baseline_and_verdict(self):
+        body = "# 第50章 测试\n\n" + CH1_TEXT
+        self._write("chapters/050.md", body)
+        # 用文件实际字节算 sha(Windows 下 write_text 会把 \n 转 \r\n,不能用 body.encode)
+        sha = hashlib.sha256((self.proj / "chapters/050.md").read_bytes()).hexdigest()
+        # ① 基线相符 + 合规报告 → 不因评审报 ERROR
+        self._write("reviews/050.md",
+                    "# 章节评审:第 50 章\n* 得分: 88 / 100\n* 结论: PASS\n"
+                    f"* 评审基线:{sha}\n\n"
+                    "### [必须修改]\n"
+                    "1. 「文字内容。文字内容。文字内容。」—— 重复,换写法。\n"
+                    "2. 「文字内容。文字内容。」—— 说明过长,压成一句。\n")
+        p0 = run("check_ledger.py", self.proj, "--chapter", "50")
+        self.assertNotIn("评审基线 SHA256 与当前正文不符", p0.stdout)
+        self.assertNotIn("含红线命中", p0.stdout)
+        # ② 正文改动 → 基线不符 ERROR
+        self._write("chapters/050.md", body + "\n又改了一句。")
+        p1 = run("check_ledger.py", self.proj, "--chapter", "50")
+        self.assertIn("评审基线 SHA256 与当前正文不符", p1.stdout,
+                      "正文改稿后基线必须失效")
+        self.assertEqual(p1.returncode, 1)
+        # ③ 结论 PASS 却含红线命中 → ERROR
+        self._write("chapters/050.md", body)
+        self._write("reviews/050.md",
+                    "# 章节评审:第 50 章\n* 得分: 92 / 100\n* 结论: PASS\n"
+                    f"* 评审基线:{sha}\n\n"
+                    "D1 判词:此处战力倒挂,越级反杀无消耗。\n"
+                    "### [必须修改]\n"
+                    "1. 「文字内容。文字内容。文字内容。」—— 重复,换写法。\n"
+                    "2. 「文字内容。文字内容。」—— 说明过长,压成一句。\n")
+        p2 = run("check_ledger.py", self.proj, "--chapter", "50")
+        self.assertIn("结论 PASS 但判词含红线命中", p2.stdout,
+                      "PASS 与红线命中自相矛盾必须 ERROR")
+        self.assertEqual(p2.returncode, 1)
+        (self.proj / "chapters/050.md").unlink()
+        (self.proj / "reviews/050.md").unlink()
 
 
 if __name__ == "__main__":

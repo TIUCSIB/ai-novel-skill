@@ -67,7 +67,7 @@ description: AI 长篇小说创作工作流:以文件台账(角色/伏笔/时间
 3. 填写 `premise.md`(logline / 核心冲突 / 主角 / 卖点 / 基调),**给用户确认**。
 4. 构建 `bible/`:world.md、rules.md、characters.md。rules.md 必须包含力量体系边界与"禁写事项"。**主角团先过角色工作坊**(`references/character-workshop.md`,次要角色 20 问档,主角 80 问档)再落笔。
 5. **有力量/概念体系的题材**(修仙/科幻/魔法/异能等)再加两件套:init 已生成模板 —— `bible/power_matrix.md`(境界/等级阶梯、越级挑战的代价规则、主角当前上限)与 `bible/lexicon.md`(题材概念 → 底层逻辑映射词典,如"灵气→可编程能量场")。这两份是防战力崩坏与保证题材质感一致性的锚。
-6. 更新 `style/voice.md`:根据题材和用户偏好定视角、句风、节奏。**禁用清单不要手抄,从规则库导入**:`python <技能目录>/scripts/rules_guide.py init-voice "<项目目录>"`(默认 standard 档 ban 规则,带 `[id]` 标记,重跑不覆盖手工条目;全书 159 条分级规则见 `references/rules.json`,`validate` 可校验)。接着在 voice.md 填**「语言落地」三设定**(方言基准区+逐人浓度档 / 梗世代表 / 叙述词汇上限,方法见 `references/folk-speech.md`)。**用户愿意给真人方言原句、自家口头禅时,这是全书最值钱的素材**,直接收进 `material/dialect-<地区>.md`;没把握的词标 [待核],宁缺毋造。**若用户提供了文风样例文本**,放进 `material/style-sample/`(每部一个文件,多本书更好),先跑 `corpus_stats.py` 出量化对照表,再生成仿写画像(`references/style-profile.md` → `style/profile.md`),voice.md 引用它;语料干净时可 `--write-ref` 把基线设为专属真人锚点。
+6. 更新 `style/voice.md`:根据题材和用户偏好定视角、句风、节奏。**禁用清单不要手抄,从规则库导入**:`python <技能目录>/scripts/rules_guide.py init-voice "<项目目录>"`(默认 standard 档 ban 规则,带 `[id]` 标记,重跑不覆盖手工条目;全书 159 条分级规则见 `references/rules.json`,`validate` 可校验)。接着在 voice.md 填**「语言落地」三设定**(方言基准区+逐人浓度档 / 梗世代表 / 叙述词汇上限,方法见 `references/folk-speech.md`)。**用户愿意给真人方言原句、自家口头禅时,这是全书最值钱的素材**,直接收进 `material/dialect-<地区>.md`;没把握的词标 [待核],宁缺毋造。**若用户提供了文风样例文本**,放进 `material/style-sample/`(每部一个文件,多本书更好),先跑 `corpus_stats.py` 出量化对照表,再生成仿写画像(`references/style-profile.md` → `style/profile.md`),voice.md 引用它;**有语料就强烈推荐 `--write-ref` 把基线设为专属真人锚点**(v3.19:通用"真人 39 字/19% 短段"是废弃的小样本口径,大样本重测为 23 字/38%,口径不同不可比;自有语料比任何通用数字都准 —— 先核对报告的口头禅榜与病项密度,干净再替换)。
 
 ## 阶段 1:大纲
 
@@ -137,6 +137,8 @@ python <技能目录>/scripts/apply_analysis.py "<项目目录>" N
 6. **版本保护:`git add -A && git commit`(立项时已自动建仓,一章一提交,防丢稿)。**
 
 **重写第 N 章时**:若该章已定稿,先按「定稿与改稿」解除定稿(需用户授权)→ 重写正文 → 先跑 `validate_edit.py "<项目目录>" N`(润色护栏:字数骤降 >40%、对白行腰斩、段落缩水即 FAIL —— 防"改稿=删稿")→ 重新走 ③ 自检与 ④ 七维审校 → 重写 `analysis/NNN.json`,再用 `apply_analysis.py "<项目目录>" N --replace` 回写 —— 脚本先在内存里撤销该章旧事件与伏笔节拍、校验全部通过后才落盘(校验失败台账原样不动),角色状态回滚到上一章快照、`last_chapter` 按全部分析重放,保证幂等。不要直接手改台账。
+
+**重写/润色后的审校用"定向复核"(v3.19)**:改完正文回到第④步时,**不重做全量七维打分** —— 按 `references/review-rubric.md` 第六节的「返工后定向复核」小节,把原报告 `[必须修改]` 编号 1..N,逐条给「编号/当前正文证据/resolved 或 unresolved」,**只核原问题、只做一次**。全 resolved 才能回写与定稿;仍有 unresolved 就停下向用户说明,不得无脑进第三轮。复核报告与新正文的版本基线一并写入 `reviews/NNN.md`(见 `check_ledger` 评审基线校验)。
 
 ## 定稿与改稿(Finalize,v3.14)
 
