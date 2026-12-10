@@ -332,6 +332,38 @@ class Regression(unittest.TestCase):
         for n in (13, 14, 15):
             (self.proj / f"chapters/{n:03d}.md").unlink()
 
+    # ---------- t51: 投稿前文字与排版五项信号(病稿命中 + 正常稿零误报) ----------
+    def test_t51_webnovel_polish_signals(self):
+        bad = (
+            "# 第20章 病稿\n"
+            "他心中无边的疑惑、极致的震惊、深入骨髓的不可思议，瞬间淹没了他所有思绪。\n"
+            "★炼体三层 △试炼 √通过\n"
+            "炉径：五寸三分\n炉壁：一寸一分\n聚灵阵：炉底一层\n"
+            "「你来了。」\n「我来了。」\n「你确定？」\n「我确定。」\n「那就走吧。」\n"
+            "他没说完，\n"
+        )
+        self._write("chapters/020.md", bad)
+        p = run("style_stats.py", self.proj, "--chapter", "20")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        for needle in ("抽象形容叠用", "装饰符号", "短对话连排", "参数清单罗列", "章末断在句中"):
+            self.assertIn(needle, p.stdout, f"病稿缺信号:{needle}")
+        (self.proj / "chapters/020.md").unlink()
+
+        good = (
+            "# 第20章 正常稿\n"
+            "他愣住了，手指停在门把上，半晌才吐出一句：「这怎么可能？」\n"
+            "掌柜眼皮没抬，把账本撂在一边：「镇里不接待外乡人。」\n"
+            "他搓了搓手，往茶馆里瞥了一眼：「我找一件东西，找到就走。」\n"
+            "雨下了三天，屋檐下的水线断断续续，没人去管。\n"
+            "他推开门，看见院子里站着一个人。\n"
+        )
+        self._write("chapters/020.md", good)
+        p2 = run("style_stats.py", self.proj, "--chapter", "20")
+        self.assertEqual(p2.returncode, 0, p2.stderr)
+        for needle in ("抽象形容叠用", "装饰符号", "短对话连排", "参数清单罗列", "章末断在句中"):
+            self.assertNotIn(needle, p2.stdout, f"正常稿误报:{needle}")
+        (self.proj / "chapters/020.md").unlink()
+
     # ---------- t14: 分级规则库(validate/print/init-voice 幂等/scan 行号) ----------
     def test_t14_rules_library(self):
         p = run("rules_guide.py", "validate")

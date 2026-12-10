@@ -4,7 +4,9 @@
   python style_stats.py <项目目录> [--chapter N] [--all] [--window 5] [--threshold X]
 
 默认体检"最新一章"(有未回写章则优先),并附全书口头禅 top 榜。
-指标含义与警戒线见 references/ai-taste.md;本脚本只报数,判定(修/不修)由作者与审校做。
+指标含义与警戒线见 references/ai-taste.md;投稿前文字/排版硬伤见 references/webnovel-polish.md。
+本脚本只报数,判定(修/不修)由作者与审校做 —— 尤其"排版自查"五项只给信号,
+系统面板/弹幕/口号/念信等例外场景由人工放行。
 
 **本脚本只看最新章(保证章节循环快)**;要全书普查请用 taste_audit.py。
 复读率用"本书自身基线 ×1.8"相对判定 —— 绝对阈值(如 0.30)对中文长篇不可达。
@@ -119,6 +121,23 @@ PUNCT_REPEAT = re.compile(r"([！？。，、；!?])\1+")
 HALFWIDTH_CJK = re.compile(r"[\u4e00-\u9fff][,.!?;:][\u4e00-\u9fff]")
 DASH_LIMIT = 3.0       # 破折号,次/千字
 ELLIPSIS_LIMIT = 3.0   # 省略号,次/千字
+
+# ---- 投稿前文字与排版自查(网文平台硬约束;详见 webnovel-polish.md)----
+# 这些只报信号,不判罪:系统面板/弹幕/口号/念信/书信等是题材刚需,人工按例外放行。
+# "抽象形容叠用":无边/极致/深入骨髓 三段同类短语用顿号连发 —— 读者想不出画面。
+PILED_STACK = re.compile(
+    r"(?:[\u4e00-\u9fff]{1,5}的[^，。！？、;；]{1,8}[、,]){2,}"
+    r"[\u4e00-\u9fff]{1,5}的[^，。！？、;；]{1,8}")
+DECOR_SYM = re.compile(r"[△★☆♥♛√✦✧◆◈※]")   # 当装饰用的非常规符号
+SPEC_LINE = re.compile(r"^[^：:。！？]{1,12}[：:]\s*[^。！？]{1,24}$")  # "字段:数值"参数行
+CH_BREAK = re.compile(r"[，,、；;：:]$")        # 章末停在句中标点 = 疑似强行分章
+DIALOG_OPEN = "“「\"『"
+DIALOG_CLOSE = "”」\"』"
+SPEECH_TAG = re.compile(r"(?:说道|说|道|问|答|喊|叫|低声|沉声|冷声|笑道|回道|开口)$")
+TAG_PUNCT = re.compile(r"[：:，,。！？!?；;、\s…—-]")
+DECOR_LIMIT = 2        # 装饰符号,处/章(零星一两处不算大面积,三处起报)
+SPEC_RUN_MIN = 3       # 参数清单,连续行数
+BARE_DLG_RUN_MIN = 4   # 短对话连排,连续纯对白段数
 
 # ---- 真人参考区间(只对照不判罪)----
 # 来源:oh-story-claudecode v0.10.0 的预注册对照实测 —— 七猫三本完结书(玄幻/古言/现言)
@@ -361,6 +380,75 @@ def exposition_runs(text: str) -> list[dict]:
              "paras": len(g), "sample": g[0][1][:34]} for g in groups]
 
 
+def bare_dialogue(line: str) -> bool:
+    """一段是否"纯对白":引号外没有动作/神态/场景,只有说话标记或标点。
+
+    用于抓"短对话堆砌"——两人对着剧本念台词,问答之间没有画面和情绪递进。
+    未闭合的引号(如 `"好。`)也算对白,免得堆砌的末句漏报。
+    """
+    pos = min((line.find(c) for c in DIALOG_OPEN if c in line), default=-1)
+    if pos < 0:
+        return False
+    prefix = SPEECH_TAG.sub("", TAG_PUNCT.sub("", line[:pos]))
+    if prefix:
+        return False
+    end = max((line.rfind(c) for c in DIALOG_CLOSE if line.rfind(c) > pos), default=-1)
+    if end > 0:
+        suffix = SPEECH_TAG.sub("", TAG_PUNCT.sub("", line[end + 1:]))
+        if suffix:
+            return False
+    return True
+
+
+def bare_dialogue_runs(text: str) -> list[dict]:
+    """连续纯对白段(≥BARE_DLG_RUN_MIN):短对话连排,中间没有动作/神态穿插。
+
+    例外场景(念信/短信/弹幕/喊口号/论坛留言)本就一句一段,脚本只给信号,
+    判定权在审校 —— 详见 webnovel-polish.md 第三节。
+    """
+    flags: list[tuple[int, bool]] = []
+    for idx, raw in enumerate(text.splitlines()):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        flags.append((idx + 1, bare_dialogue(line)))
+    out: list[dict] = []
+    run: list[int] = []
+    for lineno, hit in flags + [(0, False)]:
+        if hit:
+            run.append(lineno)
+        elif len(run) >= BARE_DLG_RUN_MIN:
+            out.append({"first_line": run[0], "last_line": run[-1], "n": len(run)})
+            run = []
+        else:
+            run = []
+    return out
+
+
+def spec_list_runs(text: str) -> list[dict]:
+    """连续"字段:数值"参数行(≥SPEC_RUN_MIN):清单罗列而非情节。
+
+    系统面板/任务清单是题材刚需,脚本只给行号,人工按例外放行。
+    """
+    flags: list[tuple[int, str]] = []
+    for idx, raw in enumerate(text.splitlines()):
+        line = raw.strip()
+        if SPEC_LINE.match(line):
+            flags.append((idx + 1, line))
+    out: list[dict] = []
+    run: list[tuple[int, str]] = []
+    for item in flags + [(0, "")]:
+        # 允许中间夹一个空行(网文里参数行常空行分隔),超过就不算同一张清单
+        if item[0] and (not run or item[0] - run[-1][0] <= 2):
+            run.append(item)
+        else:
+            if len(run) >= SPEC_RUN_MIN:
+                out.append({"first_line": run[0][0], "last_line": run[-1][0],
+                            "n": len(run), "sample": run[0][1][:24]})
+            run = [item] if item[0] else []
+    return out
+
+
 def short_sentence_runs(text: str) -> list[dict]:
     """段落级碎句堆叠检测(局部节奏病)。
 
@@ -570,6 +658,7 @@ def chapter_metrics(text: str) -> dict:
     else:
         max_gap = wc  # 全章几乎无对话
     paras = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    last_line = paras[-1] if paras else ""
     runs, run_start, best = [], None, {"n": 0, "start": ""}
     prev = None
     for p in paras:
@@ -628,6 +717,12 @@ def chapter_metrics(text: str) -> dict:
         # 段落节奏(一句一段)与连续说明文段 —— 句级指标看不见的排版/信息密度病
         "para": paragraph_rhythm(text),
         "expo": exposition_runs(text),
+        # 投稿前文字与排版自查(网文平台硬约束;只报信号,例外场景人工判)
+        "piled_stack": [m.group(0) for m in PILED_STACK.finditer(text)],
+        "decor_sym": DECOR_SYM.findall(text),
+        "bare_dlg": bare_dialogue_runs(text),
+        "spec_runs": spec_list_runs(text),
+        "broken_end": bool(CH_BREAK.search(last_line)),
     }
 
 
@@ -856,6 +951,28 @@ def report_chapter(n: int, text: str, prevs: dict[int, str], window: int,
     if m["halfwidth"]:
         warns.append(f"半角标点夹在汉字间 {len(m['halfwidth'])} 处(如「{'」「'.join(m['halfwidth'][:3])}」)"
                      f"—— 统一成全角")
+
+    # --- 投稿前文字与排版自查(网文平台硬约束;信号层,例外场景人工放行)---
+    # 详见 references/webnovel-polish.md。脚本不判"画面感",只把可疑形态摆出来。
+    for s in m["piled_stack"][:2]:
+        warns.append(f"抽象形容叠用:「{s[:30]}…」—— 画面感测试:读者能想出具体画面吗?"
+                     f"不能就只留最准的一个,其余删成身体反应/动作(webnovel-polish.md 一)")
+    if len(m["decor_sym"]) > DECOR_LIMIT:
+        uniq = "、".join(sorted(set(m["decor_sym"]))[:8])
+        warns.append(f"装饰符号 {len(m['decor_sym'])} 处(>{DECOR_LIMIT},{uniq})—— "
+                     f"正文只用常规标点;★/△/√ 这类当装饰用的改成叙述句。"
+                     f"系统面板/等级标记是题材刚需时人工放行")
+    for r in m["bare_dlg"][:2]:
+        warns.append(f"短对话连排:第 {r['first_line']}-{r['last_line']} 行连续 {r['n']} 段纯对白"
+                     f"无动作/神态穿插 —— 像两人念剧本;每两三句插一个可见动作,"
+                     f"合并水词(webnovel-polish.md 三)。念信/短信/弹幕/喊口号场景豁免")
+    for r in m["spec_runs"][:2]:
+        warns.append(f"参数清单罗列:第 {r['first_line']}-{r['last_line']} 行连续 {r['n']} 行"
+                     f"「{r['sample']}…」—— 把参数融进人物的动作和对话,只留影响决定的关键项。"
+                     f"系统面板/任务列表例外,人工放行")
+    if m["broken_end"]:
+        warns.append("章末断在句中:最后一段以句中标点(，/、/；/：)收尾 —— "
+                     "疑似为造卡点强行分章;改在完整句末或悬念成立处断章(webnovel-polish.md 五)")
 
     # --- 感官通道配比:AI 只写"看见",真人写气味/声音/触感/冷热疼痒 ---
     nonvis = sum(v for k, v in m["sense"].items() if k != "视觉")
