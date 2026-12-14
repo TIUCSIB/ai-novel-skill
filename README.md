@@ -6,7 +6,7 @@
 
 一套让 AI **写得完、写得对、写得像人**的长篇小说创作体系。以**文件台账**（角色 / 伏笔 / 时间线 / 组织 / 因果）为唯一事实源，用**确定性 Python 脚本**管事实，用**你已有的 AI 编码助手**管创作，覆盖从立项到成书的全流程。
 
-不是网页应用，不需要 API key，不绑定任何模型 —— 它是一个 **Agent Skill**：装进支持 [Agent Skills](https://agentskills.io) 规范的客户端，对 AI 说人话就能用。
+不是网页应用，不需要 API key，不绑定任何模型 —— 它是一个 **Agent Skill**：装进支持 [Agent Skills](https://agentskills.io) 规范的客户端，用 `/ai-novel` 手动调用（不自动触发）。
 
 ## 它解决什么问题
 
@@ -45,7 +45,7 @@ cp -r ai-novel-skill ~/.claude/skills/ai-novel
 
 Windows PowerShell 用 `Copy-Item -Recurse ai-novel-skill $HOME\.agents\skills\ai-novel`。
 
-装完自检（应输出 43 个 OK），然后**开一个全新会话**（技能触发依赖新会话加载）：
+装完自检（应输出 43 个 OK），然后**开一个全新会话**，输入 `/ai-novel` 手动加载技能：
 
 ```bash
 python ~/.agents/skills/ai-novel/tests/run_tests.py
@@ -53,11 +53,12 @@ python ~/.agents/skills/ai-novel/tests/run_tests.py
 
 ## 使用
 
-不需要记命令，说人话即可（技能靠语义触发）：
+只需记住一个命令 `/ai-novel`（手动加载技能，不自动触发），之后把需求说人话即可：
 
-**第一次开书**，直接说：
+**第一次开书**，先输入 `/ai-novel` 加载技能，然后说：
 
 ```
+/ai-novel
 帮我起一本玄幻小说，主角是个能用量子力学解构功法的药铺学徒，计划写 120 章
 ```
 
